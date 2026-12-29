@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/daedalus-garage/labyrinth/internal/git"
+	"github.com/daedalus-garage/labyrinth/internal/render"
 	"github.com/daedalus-garage/labyrinth/internal/store"
 )
 
@@ -211,6 +212,8 @@ func RunComplete(ctx context.Context, st *store.Store, shell string, args []stri
 	case "list":
 		if valueFlagPending(subcmdArgs, cursor, "-S", "--sort") {
 			printSortColumns()
+		} else if valueFlagPending(subcmdArgs, cursor, "--show-cols", "--hide-cols") {
+			printListColumns()
 		} else if valueFlagPending(subcmdArgs, cursor, "-s", "--state", "-h", "--hide") {
 			printStates()
 		} else {
@@ -360,7 +363,7 @@ func printFlags(subcmd string) {
 	flags := map[string][]string{
 		"init":        {},
 		"new":         {"--brief", "--desc", "-p", "--project", "--effort", "-e", "--priority"},
-		"list":        {"-s", "--state", "-S", "--sort", "--desc", "-b", "--branches", "-a", "--all", "-h", "--hide", "-p", "--project", "--json"},
+		"list":        {"-s", "--state", "-S", "--sort", "--desc", "-b", "--branches", "-a", "--all", "-h", "--hide", "--show-cols", "--hide-cols", "-p", "--project", "--json"},
 		"projects":    {"--json"},
 		"show":        {"--json", "-p", "--project"},
 		"set":         {"--title", "--brief", "--desc", "--effort", "-e", "--priority", "-p", "--project"},
@@ -468,6 +471,14 @@ func printPriorities(st *store.Store, project string) {
 
 func printSortColumns() {
 	for _, col := range []string{"id", "status", "effort", "priority", "slug", "changed"} {
+		fmt.Println(col)
+	}
+}
+
+// printListColumns offers the --show-cols/--hide-cols values, sourced from
+// the renderer's canonical column set.
+func printListColumns() {
+	for _, col := range render.ListColumnNames() {
 		fmt.Println(col)
 	}
 }

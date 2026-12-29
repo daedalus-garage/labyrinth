@@ -227,7 +227,7 @@ func Run(opts RunOptions) int {
 	case "list":
 		var project, state, sortCol string
 		var jsonOut, branches, all, desc bool
-		var hide []string
+		var hide, showCols, hideCols []string
 		_, err := parseArgs(args[1:], []flagDef{
 			{name: "project", short: "p", value: &project, usage: "project name"},
 			{name: "state", short: "s", value: &state, usage: "state filter"},
@@ -237,13 +237,15 @@ func Run(opts RunOptions) int {
 			{name: "branches", short: "b", value: &branches, usage: "show BRANCH and COMMIT columns", isBool: true},
 			{name: "all", short: "a", value: &all, usage: "include hidden statuses", isBool: true},
 			{name: "hide", short: "h", value: &hide, usage: "statuses to hide (repeatable, comma-separated)", isMulti: true},
+			{name: "show-cols", short: "", value: &showCols, usage: "columns to show (repeatable, comma-separated)", isMulti: true},
+			{name: "hide-cols", short: "", value: &hideCols, usage: "columns to hide (repeatable, comma-separated)", isMulti: true},
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "labyrinth: %v\n", err)
 			printSubUsage(stderr, subcmd)
 			return 1
 		}
-		return cmdList(ctx, st, project, state, sortCol, desc, jsonOut, branches, all, hide, stdout, stderr)
+		return cmdList(ctx, st, project, state, sortCol, desc, jsonOut, branches, all, hide, showCols, hideCols, stdout, stderr)
 	case "projects":
 		var jsonOut bool
 		_, err := parseArgs(args[1:], []flagDef{

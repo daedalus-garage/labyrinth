@@ -86,7 +86,7 @@ func invalidStateMsg(status string) string {
 	return fmt.Sprintf("labyrinth: invalid state: %s (must be one of: filed, started, implemented, merged, indexed, deleted, deferred, failed, undefined)\n", status)
 }
 
-func cmdList(ctx context.Context, st *store.Store, project, state, sortCol string, desc, jsonOut, branches, all bool, hide []string, stdout, stderr io.Writer) int {
+func cmdList(ctx context.Context, st *store.Store, project, state, sortCol string, desc, jsonOut, branches, all bool, hide, showCols, hideCols []string, stdout, stderr io.Writer) int {
 	// The hidden set starts at {indexed, deleted} (closed bookkeeping); every
 	// -h/--hide occurrence — repeatable, comma-separated values accepted —
 	// is unioned in. An explicit -s state filter or -a reveals everything.
@@ -104,7 +104,17 @@ func cmdList(ctx context.Context, st *store.Store, project, state, sortCol strin
 			hidden[s] = true
 		}
 	}
-	project, err := resolveProject(st, project)
+	// -b/--branches is shorthand for --show-cols branch,commit, so a
+	// --hide-cols overlap with it errors like any other conflict.
+	if branches {
+		showCols = append(showCols, "branch", "commit")
+	}
+	cols, err := render.ResolveListCols(showCols, hideCols)
+	if err != nil {
+		fmt.Fprintf(stderr, "labyrinth: %v\n", err)
+		return 1
+	}
+	project, err = resolveProject(st, project)
 	if err != nil {
 		fmt.Fprintf(stderr, "labyrinth: %v\n", err)
 		return 1
@@ -124,7 +134,7 @@ func cmdList(ctx context.Context, st *store.Store, project, state, sortCol strin
 		tasks = visible
 	}
 	if jsonOut {
-		data, err := render.ToJSONList(tasks, branches)
+		data, err := render.ToJSONList(tasks, cols)
 		if err != nil {
 			fmt.Fprintf(stderr, "labyrinth: %v\n", err)
 			return 1
@@ -132,7 +142,7 @@ func cmdList(ctx context.Context, st *store.Store, project, state, sortCol strin
 		fmt.Fprintln(stdout, string(data))
 	} else {
 		isTTY := render.IsTerminal(stdout)
-		render.RenderListTable(tasks, stdout, isTTY, branches)
+		render.RenderListTable(tasks, stdout, isTTY, cols)
 	}
 	return 0
 }

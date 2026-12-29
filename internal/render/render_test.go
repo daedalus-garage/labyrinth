@@ -23,14 +23,26 @@ func TestFormatTime(t *testing.T) {
 	}
 }
 
+// resolveCols builds the column set the way the CLI does: from --show-cols /
+// --hide-cols name lists through the renderer's resolver.
+func resolveCols(t *testing.T, show, hide []string) map[string]bool {
+	t.Helper()
+	cols, err := render.ResolveListCols(show, hide)
+	if err != nil {
+		t.Fatalf("ResolveListCols(%v, %v): %v", show, hide, err)
+	}
+	return cols
+}
+
 func TestRenderListTable(t *testing.T) {
 	tasks := []*store.Task{
 		{ID: 1, Status: "filed", Effort: "high", Slug: "task-one", ChangedStatusAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.Local).Unix()},
 		{ID: 2, Status: "implemented", Effort: "", Slug: "task-two", ChangedStatusAt: time.Date(2026, 1, 2, 11, 0, 0, 0, time.Local).Unix()},
 	}
 
+	// Default face: EFFORT is hidden.
 	var buf bytes.Buffer
-	render.RenderListTable(tasks, &buf, false, false)
+	render.RenderListTable(tasks, &buf, false, resolveCols(t, nil, nil))
 	output := buf.String()
 
 	lines := strings.Split(strings.TrimSpace(output), "\n")
@@ -38,23 +50,42 @@ func TestRenderListTable(t *testing.T) {
 		t.Errorf("expected 3 lines (header + 2 rows), got %d: %s", len(lines), output)
 	}
 
-	if !strings.Contains(lines[0], "ID") || !strings.Contains(lines[0], "STATUS") || !strings.Contains(lines[0], "EFFORT") || !strings.Contains(lines[0], "PRIORITY") || !strings.Contains(lines[0], "SLUG") || !strings.Contains(lines[0], "CHANGED") {
-		t.Errorf("header missing columns: %s", lines[0])
+	if !strings.Contains(lines[0], "ID") || !strings.Contains(lines[0], "STATUS") || !strings.Contains(lines[0], "PRIORITY") || !strings.Contains(lines[0], "SLUG") || !strings.Contains(lines[0], "CHANGED") {
+		t.Errorf("default header missing columns: %s", lines[0])
+	}
+	if strings.Contains(lines[0], "EFFORT") {
+		t.Errorf("default header must not carry EFFORT: %s", lines[0])
 	}
 
-	if !strings.Contains(lines[1], "1") || !strings.Contains(lines[1], "filed") || !strings.Contains(lines[1], "task-one") || !strings.Contains(lines[1], "high") {
+	if !strings.Contains(lines[1], "1") || !strings.Contains(lines[1], "filed") || !strings.Contains(lines[1], "task-one") {
 		t.Errorf("row 1 missing data: %s", lines[1])
 	}
 	if !strings.Contains(lines[2], "2") || !strings.Contains(lines[2], "implemented") || !strings.Contains(lines[2], "task-two") {
 		t.Errorf("row 2 missing data: %s", lines[2])
 	}
-	if !strings.Contains(lines[2], "low") {
-		t.Errorf("unset effort should render as low: %s", lines[2])
+	if strings.Contains(output, "high") {
+		t.Errorf("effort values must not render on the default face: %s", output)
+	}
+
+	// --show-cols effort reveals the column: stored values verbatim, unset
+	// effort renders as low.
+	buf.Reset()
+	render.RenderListTable(tasks, &buf, false, resolveCols(t, []string{"effort"}, nil))
+	output = buf.String()
+
+	if !strings.Contains(output, "EFFORT") {
+		t.Errorf("shown header should carry EFFORT: %s", output)
+	}
+	if !strings.Contains(output, "high") {
+		t.Errorf("stored effort should render verbatim when shown: %s", output)
+	}
+	if !strings.Contains(output, "task-two") || !strings.Contains(output, "low") {
+		t.Errorf("unset effort should render as low when shown: %s", output)
 	}
 }
 
-// PRIORITY sits immediately after EFFORT on the default face: unset priority
-// renders as low, custom values verbatim.
+// PRIORITY sits immediately after STATUS on the default face (EFFORT hidden
+// by default): unset priority renders as low, custom values verbatim.
 func TestRenderListTablePriorityColumn(t *testing.T) {
 	tasks := []*store.Task{
 		{ID: 1, Status: "filed", Priority: "urgent", Slug: "task-urgent", ChangedStatusAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.Local).Unix()},
@@ -62,7 +93,7 @@ func TestRenderListTablePriorityColumn(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	render.RenderListTable(tasks, &buf, false, false)
+	render.RenderListTable(tasks, &buf, false, resolveCols(t, nil, nil))
 	output := buf.String()
 
 	lines := strings.Split(strings.TrimSpace(output), "\n")
@@ -79,23 +110,24 @@ func TestRenderListTablePriorityColumn(t *testing.T) {
 	}
 
 	header := cells(lines[0])
-	want := []string{"ID", "STATUS", "EFFORT", "PRIORITY", "SLUG", "CHANGED"}
+	want := []string{"ID", "STATUS", "PRIORITY", "SLUG", "CHANGED"}
 	if !slices.Equal(header, want) {
-		t.Errorf("header should be %v (PRIORITY after EFFORT), got %v: %s", want, header, lines[0])
+		t.Errorf("header should be %v (PRIORITY after STATUS), got %v: %s", want, header, lines[0])
 	}
 
 	row := cells(lines[1])
-	if row[3] != "urgent" {
-		t.Errorf("custom priority cell: got %q, want urgent", row[3])
+	if row[2] != "urgent" {
+		t.Errorf("custom priority cell: got %q, want urgent", row[2])
 	}
 	row = cells(lines[2])
-	if row[3] != "low" {
-		t.Errorf("unset priority cell should render as low: got %q", row[3])
+	if row[2] != "low" {
+		t.Errorf("unset priority cell should render as low: got %q", row[2])
 	}
 }
 
-// BRANCH and COMMIT render only behind the gated arg: with showBranch the
-// table carries both columns (short hash, "-" when unset).
+// BRANCH and COMMIT render only behind the gated arg: with --show-cols
+// branch,commit (what -b/--branches expands to) the table carries both
+// columns (short hash, "-" when unset) while EFFORT stays hidden.
 func TestRenderListTableBranchCommitColumns(t *testing.T) {
 	fullHash := "48d0246abcdef0123456789abcdef0123456789a"
 	tasks := []*store.Task{
@@ -104,7 +136,7 @@ func TestRenderListTableBranchCommitColumns(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	render.RenderListTable(tasks, &buf, false, true)
+	render.RenderListTable(tasks, &buf, false, resolveCols(t, []string{"branch", "commit"}, nil))
 	output := buf.String()
 
 	lines := strings.Split(strings.TrimSpace(output), "\n")
@@ -124,58 +156,60 @@ func TestRenderListTableBranchCommitColumns(t *testing.T) {
 	}
 
 	bound := cells(lines[1])
-	if len(bound) != 8 {
-		t.Fatalf("expected 8 columns, got %d: %s", len(bound), lines[1])
+	if len(bound) != 7 {
+		t.Fatalf("expected 7 columns, got %d: %s", len(bound), lines[1])
 	}
-	if bound[6] != "feature/bound" {
-		t.Errorf("branch cell: got %q, want feature/bound", bound[6])
+	if bound[5] != "feature/bound" {
+		t.Errorf("branch cell: got %q, want feature/bound", bound[5])
 	}
-	if bound[7] != fullHash[:7] {
-		t.Errorf("commit cell: got %q, want short hash %q", bound[7], fullHash[:7])
+	if bound[6] != fullHash[:7] {
+		t.Errorf("commit cell: got %q, want short hash %q", bound[6], fullHash[:7])
 	}
 	if strings.Contains(output, fullHash[7:]) {
 		t.Errorf("full hash should not appear; commit column shows the short form: %s", output)
 	}
 
 	bare := cells(lines[2])
-	if len(bare) != 8 {
-		t.Fatalf("expected 8 columns, got %d: %s", len(bare), lines[2])
+	if len(bare) != 7 {
+		t.Fatalf("expected 7 columns, got %d: %s", len(bare), lines[2])
 	}
-	if bare[6] != "-" || bare[7] != "-" {
-		t.Errorf("unset branch/commit cells: got %q/%q, want -/-", bare[6], bare[7])
+	if bare[5] != "-" || bare[6] != "-" {
+		t.Errorf("unset branch/commit cells: got %q/%q, want -/-", bare[5], bare[6])
 	}
 }
 
-// The default list face keeps its pre-branch column set: BRANCH and COMMIT
-// appear only behind the gated arg, even for tasks carrying branch and hash
-// values.
+// The default list face is ID STATUS PRIORITY SLUG CHANGED: EFFORT is hidden
+// by default and BRANCH/COMMIT appear only behind the gated arg, even for
+// tasks carrying effort, branch, and hash values.
 func TestRenderListTableDefaultOmitsBranchCommit(t *testing.T) {
 	fullHash := "48d0246abcdef0123456789abcdef0123456789a"
 	tasks := []*store.Task{
-		{ID: 1, Status: "implemented", Slug: "bound-task", Branch: "feature/bound", CommitHash: fullHash, ChangedStatusAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.Local).Unix()},
+		{ID: 1, Status: "implemented", Effort: "high", Slug: "bound-task", Branch: "feature/bound", CommitHash: fullHash, ChangedStatusAt: time.Date(2026, 1, 1, 10, 0, 0, 0, time.Local).Unix()},
 		{ID: 2, Status: "filed", Slug: "bare-task", ChangedStatusAt: time.Date(2026, 1, 2, 11, 0, 0, 0, time.Local).Unix()},
 	}
 
 	var buf bytes.Buffer
-	render.RenderListTable(tasks, &buf, false, false)
+	render.RenderListTable(tasks, &buf, false, resolveCols(t, nil, nil))
 	output := buf.String()
 
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	header := lines[0]
-	for _, col := range []string{"ID", "STATUS", "EFFORT", "PRIORITY", "SLUG", "CHANGED"} {
+	for _, col := range []string{"ID", "STATUS", "PRIORITY", "SLUG", "CHANGED"} {
 		if !strings.Contains(header, col) {
 			t.Errorf("default header missing %q: %s", col, header)
 		}
 	}
-	if strings.Contains(header, "BRANCH") || strings.Contains(header, "COMMIT") {
-		t.Errorf("default header must not carry BRANCH/COMMIT without the gated arg: %s", header)
+	for _, col := range []string{"EFFORT", "BRANCH", "COMMIT"} {
+		if strings.Contains(header, col) {
+			t.Errorf("default header must not carry %s: %s", col, header)
+		}
 	}
-	if strings.Contains(output, "feature/bound") || strings.Contains(output, fullHash[:7]) {
-		t.Errorf("default table must not render branch or commit values: %s", output)
+	if strings.Contains(output, "feature/bound") || strings.Contains(output, fullHash[:7]) || strings.Contains(output, "high") {
+		t.Errorf("default table must not render effort, branch, or commit values: %s", output)
 	}
 	for _, line := range lines {
-		if n := strings.Count(line, "│"); n != 5 {
-			t.Errorf("default row should have 6 columns, got %d separators: %s", n, line)
+		if n := strings.Count(line, "│"); n != 4 {
+			t.Errorf("default row should have 5 columns, got %d separators: %s", n, line)
 		}
 	}
 }
@@ -187,7 +221,7 @@ func TestRenderListTableNonTerminalWriterUncapped(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	render.RenderListTable(tasks, &buf, true, false)
+	render.RenderListTable(tasks, &buf, true, resolveCols(t, []string{"effort"}, nil))
 	output := buf.String()
 
 	if strings.Contains(output, "…") {
@@ -341,7 +375,9 @@ func TestToJSONList(t *testing.T) {
 		{ID: 1, UUID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Project: "testproj", Slug: "task-one", Title: "Task One", Brief: "Brief", FullDesc: "Desc", Status: "filed", Branch: "", CommitHash: "48d0246abcdef0123456789abcdef0123456789a", DateFiled: 1000, ChangedStatusAt: 2000, Effort: "high", Priority: "urgent-p1"},
 	}
 
-	data, err := render.ToJSONList(tasks, false)
+	// Default face: effort is gated like the table column; commit_hash stays
+	// gated behind -b; branch belongs to the default output.
+	data, err := render.ToJSONList(tasks, resolveCols(t, nil, nil))
 	if err != nil {
 		t.Fatalf("ToJSONList: %v", err)
 	}
@@ -363,11 +399,11 @@ func TestToJSONList(t *testing.T) {
 	if result[0]["status"] != "filed" {
 		t.Errorf("status: got %v, want filed", result[0]["status"])
 	}
-	if result[0]["effort"] != "high" {
-		t.Errorf("effort: got %v, want high", result[0]["effort"])
-	}
 	if result[0]["priority"] != "urgent-p1" {
 		t.Errorf("priority: got %v, want urgent-p1", result[0]["priority"])
+	}
+	if _, ok := result[0]["effort"]; ok {
+		t.Errorf("effort is hidden by default and must not appear in default list json: %v", result[0])
 	}
 	if _, ok := result[0]["group_path"]; ok {
 		t.Errorf("group_path should not appear in json output: %v", result[0])
@@ -377,6 +413,18 @@ func TestToJSONList(t *testing.T) {
 	}
 	if _, ok := result[0]["branch"]; !ok {
 		t.Errorf("branch belongs to the default list json: %v", result[0])
+	}
+
+	// --show-cols effort reveals the field with the effective effort value.
+	data, err = render.ToJSONList(tasks, resolveCols(t, []string{"effort"}, nil))
+	if err != nil {
+		t.Fatalf("ToJSONList: %v", err)
+	}
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if result[0]["effort"] != "high" {
+		t.Errorf("effort: got %v, want high", result[0]["effort"])
 	}
 }
 
@@ -465,7 +513,7 @@ func TestToJSONCommitHash(t *testing.T) {
 		{ID: 2, UUID: "bbbbbbbb-cccc-dddd-eeee-ffffffffffff", Project: "testproj", Slug: "bare-task", Title: "Bare Task", Brief: "Brief", FullDesc: "Desc", Status: "filed", DateFiled: 1000, ChangedStatusAt: 2000},
 	}
 
-	listData, err := render.ToJSONList(tasks, true)
+	listData, err := render.ToJSONList(tasks, resolveCols(t, []string{"commit"}, nil))
 	if err != nil {
 		t.Fatalf("ToJSONList: %v", err)
 	}

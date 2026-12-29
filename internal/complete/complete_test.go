@@ -1021,6 +1021,29 @@ func TestRunCompleteListSortColumns(t *testing.T) {
 	}
 }
 
+// A --show-cols/--hide-cols value position on list offers exactly the list
+// column names (the same set the flags accept), not states, projects or
+// flags.
+func TestRunCompleteListColsCompletion(t *testing.T) {
+	store, _ := newTestStoreWithTasks(t)
+	defer store.Close()
+
+	for _, flag := range []string{"--show-cols", "--hide-cols"} {
+		got := completionLines(captureComplete(t, store, []string{"list", "-p", "proj-a", flag}))
+		for _, col := range []string{"id", "status", "effort", "priority", "slug", "changed", "branch", "commit"} {
+			if !got[col] {
+				t.Errorf("list %s should offer column %q: %v", flag, col, got)
+			}
+		}
+		if len(got) != 8 {
+			t.Errorf("list %s should offer exactly the eight list columns, got %v", flag, got)
+		}
+		if got["filed"] || got["proj-a"] || got["--json"] {
+			t.Errorf("%s completion should not leak states, projects or flags: %v", flag, got)
+		}
+	}
+}
+
 // --priority value completion mirrors --effort: the three built-in levels
 // plus every distinct non-builtin priority stored in the project.
 func TestRunCompletePriorityCandidates(t *testing.T) {

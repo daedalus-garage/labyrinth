@@ -9,7 +9,7 @@ func printUsageTo(w io.Writer) {
 	fmt.Fprintln(w, `usage: labyrinth [-v | --version] [-h | --help]
        labyrinth init
        labyrinth new <title> --brief <text> --desc <text> [-p <project>] [--effort <level>] [--priority <level>]
-       labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--json] [-p <project>]
+       labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--show-cols <cols>] [--hide-cols <cols>] [--json] [-p <project>]
        labyrinth projects [--json]
        labyrinth show <task> [--json] [-p <project>]
        labyrinth set <task> [--title <t>] [--brief <b>] [--desc <text>] [--effort <level>] [--priority <level>] [-p <project>]
@@ -61,16 +61,18 @@ var subUsageTable = map[string]subUsage{
 		},
 	},
 	"list": {
-		synopsis: []string{"usage: labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--json] [-p <project>]"},
+		synopsis: []string{"usage: labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--show-cols <cols>] [--hide-cols <cols>] [--json] [-p <project>]"},
 		flags: []subFlag{
 			{short: "p", long: "project", placeholder: "project", usage: "project name"},
 			{short: "s", long: "state", placeholder: "state", usage: "state filter"},
 			{short: "S", long: "sort", placeholder: "column", usage: "sort by column (id, status, effort, priority, slug, changed)"},
 			{long: "desc", usage: "sort descending (inverts --sort)"},
 			{long: "json", usage: "JSON output"},
-			{short: "b", long: "branches", usage: "show BRANCH and COMMIT columns"},
+			{short: "b", long: "branches", usage: "show BRANCH and COMMIT columns (same as --show-cols branch,commit)"},
 			{short: "a", long: "all", usage: "include hidden statuses"},
 			{short: "h", long: "hide", placeholder: "status", usage: "statuses to hide (repeatable, comma-separated)"},
+			{long: "show-cols", placeholder: "cols", usage: "columns to show (repeatable, comma-separated: id, status, effort, priority, slug, changed, branch, commit; EFFORT is hidden by default)"},
+			{long: "hide-cols", placeholder: "cols", usage: "columns to hide (repeatable, comma-separated; a column in both --show-cols and --hide-cols is an error)"},
 		},
 	},
 	"projects": {
