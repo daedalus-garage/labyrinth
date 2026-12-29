@@ -227,7 +227,7 @@ func Run(opts RunOptions) int {
 	case "list":
 		var project, state, sortCol string
 		var jsonOut, branches, all, desc bool
-		var hide []string
+		var hide, showCols, hideCols []string
 		_, err := parseArgs(args[1:], []flagDef{
 			{name: "project", short: "p", value: &project, usage: "project name"},
 			{name: "state", short: "s", value: &state, usage: "state filter"},
@@ -237,13 +237,15 @@ func Run(opts RunOptions) int {
 			{name: "branches", short: "b", value: &branches, usage: "show BRANCH and COMMIT columns", isBool: true},
 			{name: "all", short: "a", value: &all, usage: "include hidden statuses", isBool: true},
 			{name: "hide", short: "h", value: &hide, usage: "statuses to hide (repeatable, comma-separated)", isMulti: true},
+			{name: "show-cols", short: "", value: &showCols, usage: "columns to show (repeatable, comma-separated)", isMulti: true},
+			{name: "hide-cols", short: "", value: &hideCols, usage: "columns to hide (repeatable, comma-separated)", isMulti: true},
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "labyrinth: %v\n", err)
 			printSubUsage(stderr, subcmd)
 			return 1
 		}
-		return cmdList(ctx, st, project, state, sortCol, desc, jsonOut, branches, all, hide, stdout, stderr)
+		return cmdList(ctx, st, project, state, sortCol, desc, jsonOut, branches, all, hide, showCols, hideCols, stdout, stderr)
 	case "projects":
 		var jsonOut bool
 		_, err := parseArgs(args[1:], []flagDef{
@@ -273,11 +275,12 @@ func Run(opts RunOptions) int {
 		}
 		return cmdShow(ctx, st, subArgs[0], project, jsonOut, stdout, stderr)
 	case "set":
-		var project, title, brief, effort, priority string
+		var project, title, brief, desc, effort, priority string
 		subArgs, err := parseArgs(args[1:], []flagDef{
 			{name: "project", short: "p", value: &project, usage: "project name"},
 			{name: "title", short: "", value: &title, usage: "title"},
 			{name: "brief", short: "", value: &brief, usage: "brief description"},
+			{name: "desc", short: "", value: &desc, usage: "full description"},
 			{name: "effort", short: "e", value: &effort, usage: "effort level ('-' resets to low)"},
 			{name: "priority", short: "", value: &priority, usage: "priority level ('-' resets to low)"},
 		})
@@ -287,10 +290,10 @@ func Run(opts RunOptions) int {
 			return 1
 		}
 		if len(subArgs) < 1 {
-			fmt.Fprintln(stderr, "labyrinth: usage: labyrinth set <task> [--title <t>] [--brief <b>] [--effort <level>] [--priority <level>] [-p <project>]")
+			fmt.Fprintln(stderr, "labyrinth: usage: labyrinth set <task> [--title <t>] [--brief <b>] [--desc <text>] [--effort <level>] [--priority <level>] [-p <project>]")
 			return 1
 		}
-		return cmdSet(ctx, st, subArgs[0], title, brief, effort, priority, project, stderr)
+		return cmdSet(ctx, st, subArgs[0], title, brief, desc, effort, priority, project, stderr)
 	case "edit":
 		var project string
 		subArgs, err := parseArgs(args[1:], []flagDef{

@@ -232,10 +232,10 @@ func TestCLISubcommandHelp(t *testing.T) {
 	}{
 		{"init", []string{"usage: labyrinth init"}},
 		{"new", []string{"usage: labyrinth new <title> --brief <text> --desc <text> [-p <project>] [--effort <level>] [--priority <level>]"}},
-		{"list", []string{"usage: labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--json] [-p <project>]"}},
+		{"list", []string{"usage: labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--show-cols <cols>] [--hide-cols <cols>] [--json] [-p <project>]"}},
 		{"projects", []string{"usage: labyrinth projects [--json]"}},
 		{"show", []string{"usage: labyrinth show <task> [--json] [-p <project>]"}},
-		{"set", []string{"usage: labyrinth set <task> [--title <t>] [--brief <b>] [--effort <level>] [--priority <level>] [-p <project>]"}},
+		{"set", []string{"usage: labyrinth set <task> [--title <t>] [--brief <b>] [--desc <text>] [--effort <level>] [--priority <level>] [-p <project>]"}},
 		{"edit", []string{"usage: labyrinth edit <task> [-p <project>]"}},
 		{"state", []string{"usage: labyrinth state <task> <filed|started|implemented|merged|indexed|deleted|deferred|failed|undefined> [-p <project>]"}},
 		{"attach", []string{"usage: labyrinth attach <task> <branch-ref> [--commit <hash>] [-p <project>]"}},
@@ -288,9 +288,18 @@ func TestCLISubcommandHelpRendersFlags(t *testing.T) {
 		"-b, --branches",
 		"-a, --all",
 		"-h, --hide <status>",
+		"--show-cols <cols>",
+		"--hide-cols <cols>",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("list --help missing flag line %q: %s", want, stdout)
+		}
+	}
+	// The help face documents the column gating itself: which columns exist
+	// and that EFFORT ships hidden.
+	for _, want := range []string{"id, status, effort, priority, slug, changed, branch, commit", "EFFORT is hidden by default"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("list --help should document the column set (%q): %s", want, stdout)
 		}
 	}
 
@@ -787,6 +796,8 @@ func TestCLINewWithPriority(t *testing.T) {
 	}
 }
 
+// EFFORT is hidden by default; --show-cols effort reveals it (stored values
+// verbatim, unset effort as low).
 func TestCLIListEffortColumn(t *testing.T) {
 	_, dbPath, _, _, _ := newTestCLI(t)
 
@@ -797,8 +808,12 @@ func TestCLIListEffortColumn(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
 	}
-	if !strings.Contains(stdout, "EFFORT") {
-		t.Errorf("missing EFFORT column header: %s", stdout)
+	header := strings.Split(strings.TrimSpace(stdout), "\n")[0]
+	if strings.Contains(header, "EFFORT") {
+		t.Errorf("default list must not show the EFFORT column: %s", header)
+	}
+	if !strings.Contains(header, "PRIORITY") || !strings.Contains(header, "SLUG") {
+		t.Errorf("default header should still carry the other columns: %s", header)
 	}
 
 	rowFor := func(slug string) string {
@@ -811,6 +826,22 @@ func TestCLIListEffortColumn(t *testing.T) {
 	}
 	alpha := rowFor("alpha-task")
 	beta := rowFor("beta-task")
+	if alpha == "" || beta == "" {
+		t.Fatalf("missing list rows: %s", stdout)
+	}
+	if strings.Contains(alpha, "high") {
+		t.Errorf("effort values must not render on the default face: %s", alpha)
+	}
+
+	stdout, stderr, code = runCLI(t, dbPath, "list", "--show-cols", "effort")
+	if code != 0 {
+		t.Errorf("exit code (--show-cols effort): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "EFFORT") {
+		t.Errorf("--show-cols effort should reveal the EFFORT column: %s", stdout)
+	}
+	alpha = rowFor("alpha-task")
+	beta = rowFor("beta-task")
 	if alpha == "" || beta == "" {
 		t.Fatalf("missing list rows: %s", stdout)
 	}
@@ -1199,7 +1230,7 @@ func TestCLIListJSON(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
 	}
-	expectedFields := []string{"\"id\"", "\"uuid\"", "\"project\"", "\"slug\"", "\"title\"", "\"brief\"", "\"full_desc\"", "\"status\"", "\"branch\"", "\"date_filed\"", "\"changed_status_at\"", "\"effort\"", "\"priority\""}
+	expectedFields := []string{"\"id\"", "\"uuid\"", "\"project\"", "\"slug\"", "\"title\"", "\"brief\"", "\"full_desc\"", "\"status\"", "\"branch\"", "\"date_filed\"", "\"changed_status_at\"", "\"priority\""}
 	for _, field := range expectedFields {
 		if !strings.Contains(stdout, field) {
 			t.Errorf("missing JSON field %s: %s", field, stdout)
@@ -1208,14 +1239,23 @@ func TestCLIListJSON(t *testing.T) {
 	if strings.Contains(stdout, "\"commit_hash\"") {
 		t.Errorf("commit_hash is gated behind -b and must not appear in default list json: %s", stdout)
 	}
-	if !strings.Contains(stdout, "\"effort\": \"low\"") {
-		t.Errorf("unset effort should be reported as low in list json: %s", stdout)
+	if strings.Contains(stdout, "\"effort\"") {
+		t.Errorf("effort is hidden by default and must not appear in default list json: %s", stdout)
 	}
 	if !strings.Contains(stdout, "\"priority\": \"low\"") {
 		t.Errorf("unset priority should be reported as low in list json: %s", stdout)
 	}
 	if strings.Contains(stdout, "group_path") {
 		t.Errorf("group_path should not appear in json output: %s", stdout)
+	}
+
+	// --show-cols effort reveals the field; unset effort reports low.
+	stdout, _, code = runCLI(t, dbPath, "list", "--json", "--show-cols", "effort")
+	if code != 0 {
+		t.Errorf("exit code (--show-cols effort): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "\"effort\": \"low\"") {
+		t.Errorf("shown effort should be reported as low when unset: %s", stdout)
 	}
 }
 
@@ -1256,7 +1296,8 @@ func TestCLIListCommitColumns(t *testing.T) {
 		t.Fatalf("attach exit code: got %d, want 0, stderr: %s", code, stderr)
 	}
 
-	// -b/--branches gates the BRANCH and COMMIT columns.
+	// -b/--branches gates the BRANCH and COMMIT columns; EFFORT stays hidden,
+	// so a row carries 7 columns.
 	stdout, stderr, code := runCLI(t, dbPath, "list", "-b")
 	if code != 0 {
 		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
@@ -1289,11 +1330,11 @@ func TestCLIListCommitColumns(t *testing.T) {
 	}
 
 	bareCells := strings.Split(bare, "│")
-	if len(bareCells) != 8 {
-		t.Fatalf("expected 8 columns, got %d: %s", len(bareCells), bare)
+	if len(bareCells) != 7 {
+		t.Fatalf("expected 7 columns, got %d: %s", len(bareCells), bare)
 	}
-	if strings.TrimSpace(bareCells[6]) != "-" || strings.TrimSpace(bareCells[7]) != "-" {
-		t.Errorf("bare row branch/commit cells: got %q/%q, want -/-", strings.TrimSpace(bareCells[6]), strings.TrimSpace(bareCells[7]))
+	if strings.TrimSpace(bareCells[5]) != "-" || strings.TrimSpace(bareCells[6]) != "-" {
+		t.Errorf("bare row branch/commit cells: got %q/%q, want -/-", strings.TrimSpace(bareCells[5]), strings.TrimSpace(bareCells[6]))
 	}
 
 	stdout, _, code = runCLI(t, dbPath, "list", "--json", "-b")
@@ -1305,9 +1346,9 @@ func TestCLIListCommitColumns(t *testing.T) {
 	}
 }
 
-// The default list face keeps its pre-branch column set: BRANCH and COMMIT
-// appear only behind -b/--branches, even for tasks carrying branch and commit
-// data.
+// The default list face is ID STATUS PRIORITY SLUG CHANGED: EFFORT, BRANCH,
+// and COMMIT appear only behind their flags, even for tasks carrying effort,
+// branch, and commit data.
 func TestCLIListDefaultColumns(t *testing.T) {
 	_, dbPath, repoPath, _, _ := newTestCLI(t)
 
@@ -1350,20 +1391,102 @@ func TestCLIListDefaultColumns(t *testing.T) {
 		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
 	}
 	header := strings.Split(strings.TrimSpace(stdout), "\n")[0]
-	for _, col := range []string{"ID", "STATUS", "EFFORT", "PRIORITY", "SLUG", "CHANGED"} {
+	for _, col := range []string{"ID", "STATUS", "PRIORITY", "SLUG", "CHANGED"} {
 		if !strings.Contains(header, col) {
 			t.Errorf("default header missing %q: %s", col, header)
 		}
 	}
-	if strings.Contains(header, "BRANCH") || strings.Contains(header, "COMMIT") {
-		t.Errorf("default header must not carry BRANCH/COMMIT without -b: %s", header)
+	for _, col := range []string{"EFFORT", "BRANCH", "COMMIT"} {
+		if strings.Contains(header, col) {
+			t.Errorf("default header must not carry %s without its flag: %s", col, header)
+		}
 	}
 	if strings.Contains(stdout, "feature/gated") || strings.Contains(stdout, hash[:7]) {
 		t.Errorf("default table must not render branch or commit values: %s", stdout)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
-		if n := strings.Count(line, "│"); n != 5 {
-			t.Errorf("default row should have 6 columns, got %d separators: %s", n, line)
+		if n := strings.Count(line, "│"); n != 4 {
+			t.Errorf("default row should have 5 columns, got %d separators: %s", n, line)
+		}
+	}
+}
+
+// --show-cols/--hide-cols steer individual columns: --hide-cols drops a
+// default-visible column, --show-cols accepts comma-separated names and
+// reveals gated columns one by one.
+func TestCLIListShowHideCols(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Task One", "--brief", "B", "--desc", "D")
+
+	header := func(stdout string) string {
+		return strings.Split(strings.TrimSpace(stdout), "\n")[0]
+	}
+
+	stdout, stderr, code := runCLI(t, dbPath, "list", "--hide-cols", "changed")
+	if code != 0 {
+		t.Fatalf("list --hide-cols changed exit code: got %d, want 0, stderr: %s", code, stderr)
+	}
+	if strings.Contains(header(stdout), "CHANGED") {
+		t.Errorf("--hide-cols changed should drop the CHANGED column: %s", stdout)
+	}
+	if !strings.Contains(header(stdout), "ID") || !strings.Contains(header(stdout), "SLUG") {
+		t.Errorf("--hide-cols changed should leave the other columns alone: %s", stdout)
+	}
+
+	// Comma-separated names reveal several gated columns at once; the ones
+	// not named stay hidden.
+	stdout, _, code = runCLI(t, dbPath, "list", "--show-cols", "effort,commit")
+	if code != 0 {
+		t.Fatalf("list --show-cols effort,commit exit code: got %d, want 0", code)
+	}
+	for _, col := range []string{"EFFORT", "COMMIT"} {
+		if !strings.Contains(header(stdout), col) {
+			t.Errorf("--show-cols effort,commit should carry %s: %s", col, stdout)
+		}
+	}
+	if strings.Contains(header(stdout), "BRANCH") {
+		t.Errorf("--show-cols effort,commit must not drag BRANCH along: %s", stdout)
+	}
+}
+
+// Column-name errors are usage errors with exit 1: a column handed to both
+// flags conflicts (including via the -b shorthand for --show-cols
+// branch,commit), an unknown name names the valid columns.
+func TestCLIListColsErrors(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Task One", "--brief", "B", "--desc", "D")
+
+	_, stderr, code := runCLI(t, dbPath, "list", "--show-cols", "effort", "--hide-cols", "effort")
+	if code != 1 {
+		t.Errorf("conflicting cols exit code: got %d, want 1", code)
+	}
+	if !strings.HasPrefix(stderr, "labyrinth:") {
+		t.Errorf("error should be prefixed with 'labyrinth:': %s", stderr)
+	}
+	if !strings.Contains(stderr, "conflicting list column: effort") {
+		t.Errorf("stderr should name the conflicting column: %s", stderr)
+	}
+
+	_, stderr, code = runCLI(t, dbPath, "list", "-b", "--hide-cols", "commit")
+	if code != 1 {
+		t.Errorf("-b vs --hide-cols commit exit code: got %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "conflicting list column: commit") {
+		t.Errorf("-b is shorthand for --show-cols branch,commit, so hiding commit should conflict: %s", stderr)
+	}
+
+	_, stderr, code = runCLI(t, dbPath, "list", "--show-cols", "bogus")
+	if code != 1 {
+		t.Errorf("unknown column exit code: got %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "unknown list column: bogus") {
+		t.Errorf("stderr should name the unknown column: %s", stderr)
+	}
+	for _, col := range []string{"id", "status", "effort", "priority", "slug", "changed", "branch", "commit"} {
+		if !strings.Contains(stderr, col) {
+			t.Errorf("stderr should name valid column %q: %s", col, stderr)
 		}
 	}
 }
@@ -1942,6 +2065,97 @@ func TestCLISetBrief(t *testing.T) {
 
 	if task.Brief != "New Brief" {
 		t.Errorf("brief not updated: %q", task.Brief)
+	}
+}
+
+// set --desc writes full_desc as plain text with no editor involved; a second
+// --desc overwrites it, multi-line values are stored verbatim, and a
+// desc-only set leaves title and brief untouched. Read back through
+// show --json per the acceptance criteria.
+func TestCLISetDesc(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Old Desc")
+
+	store, _, err := lstore.OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	tasks, _ := store.ListTasks("repo", "", "", false)
+	taskID := tasks[0].ID
+	store.Close()
+
+	_, stderr, code := runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "New plain text")
+	if code != 0 {
+		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
+	}
+
+	stdout, stderr, code := runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "\"full_desc\": \"New plain text\"") {
+		t.Errorf("show json should carry the updated full_desc: %s", stdout)
+	}
+	if !strings.Contains(stdout, "\"title\": \"Desc Task\"") || !strings.Contains(stdout, "\"brief\": \"Brief\"") {
+		t.Errorf("desc-only set must not touch title or brief: %s", stdout)
+	}
+
+	_, stderr, code = runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "line one\nline two")
+	if code != 0 {
+		t.Errorf("exit code (overwrite): got %d, want 0, stderr: %s", code, stderr)
+	}
+	stdout, _, code = runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (overwrite show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	// Multi-line text lands verbatim; the JSON face escapes the newline.
+	if !strings.Contains(stdout, "\"full_desc\": \"line one\\nline two\"") {
+		t.Errorf("multi-line full_desc should be stored verbatim (newline escaped in json): %s", stdout)
+	}
+}
+
+// An empty --desc value is treated as absent: exit 0 and the stored full_desc
+// stays untouched — there is no plain-text reset path (edit and prune
+// change/clear it).
+func TestCLISetDescEmpty(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Keep Me")
+
+	store, _, err := lstore.OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	tasks, _ := store.ListTasks("repo", "", "", false)
+	taskID := tasks[0].ID
+	store.Close()
+
+	_, stderr, code := runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "")
+	if code != 0 {
+		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
+	}
+
+	stdout, _, code := runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "\"full_desc\": \"Keep Me\"") {
+		t.Errorf("empty --desc should leave full_desc untouched: %s", stdout)
+	}
+}
+
+func TestCLISetDescMissingTask(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Desc")
+
+	_, stderr, code := runCLI(t, dbPath, "set", "999", "--desc", "New Desc")
+	if code != 1 {
+		t.Errorf("exit code: got %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "task not found") {
+		t.Errorf("stderr: %s", stderr)
 	}
 }
 

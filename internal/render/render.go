@@ -145,37 +145,128 @@ func singleLine(s string) string {
 	return strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
 }
 
-func RenderListTable(tasks []*store.Task, out io.Writer, isTTY bool, showBranch bool) {
-	cols := []TableColumn{
-		{Header: "ID", Flex: false},
-		{Header: "STATUS", Flex: false},
-		{Header: "EFFORT", Flex: true},
-		{Header: "PRIORITY", Flex: false},
-		{Header: "SLUG", Flex: true},
-		{Header: "CHANGED", Flex: false},
+// listColumnDefs is the canonical list-table column order; name is the
+// --show-cols/--hide-cols spelling.
+var listColumnDefs = []struct {
+	name   string
+	header string
+	flex   bool
+}{
+	{"id", "ID", false},
+	{"status", "STATUS", false},
+	{"effort", "EFFORT", true},
+	{"priority", "PRIORITY", false},
+	{"slug", "SLUG", true},
+	{"changed", "CHANGED", false},
+	{"branch", "BRANCH", true},
+	{"commit", "COMMIT", false},
+}
+
+// ListColumnNames returns the --show-cols/--hide-cols column names in table
+// order.
+func ListColumnNames() []string {
+	names := make([]string, len(listColumnDefs))
+	for i, c := range listColumnDefs {
+		names[i] = c.name
 	}
-	if showBranch {
-		cols = append(cols,
-			TableColumn{Header: "BRANCH", Flex: true},
-			TableColumn{Header: "COMMIT", Flex: false},
-		)
+	return names
+}
+
+// ResolveListCols starts from the default visible set (every column but
+// EFFORT; BRANCH/COMMIT also start hidden and are fed in via -b/--branches
+// or --show-cols), unions the --show-cols names in, removes the --hide-cols
+// names, and rejects unknown names and columns present in both lists.
+func ResolveListCols(show, hide []string) (map[string]bool, error) {
+	split := func(vals []string) ([]string, error) {
+		var names []string
+		for _, occurrence := range vals {
+			for _, name := range strings.Split(occurrence, ",") {
+				name = strings.TrimSpace(name)
+				if name == "" {
+					continue
+				}
+				known := false
+				for _, c := range listColumnDefs {
+					if c.name == name {
+						known = true
+						break
+					}
+				}
+				if !known {
+					return nil, fmt.Errorf("unknown list column: %s (must be one of: %s)", name, strings.Join(ListColumnNames(), ", "))
+				}
+				names = append(names, name)
+			}
+		}
+		return names, nil
 	}
-	for i := range cols {
-		cols[i].Values = make([]string, len(tasks))
+	showNames, err := split(show)
+	if err != nil {
+		return nil, err
 	}
-	for i, t := range tasks {
-		cols[0].Values[i] = fmt.Sprintf("%d", t.ID)
-		cols[1].Values[i] = t.Status
-		cols[2].Values[i] = singleLine(t.EffectiveEffort())
-		cols[3].Values[i] = singleLine(t.EffectivePriority())
-		cols[4].Values[i] = t.Slug
-		cols[5].Values[i] = FormatTime(t.ChangedStatusAt)
-		if showBranch {
-			cols[6].Values[i] = orDash(t.Branch)
-			cols[7].Values[i] = orDash(shortHash(t.CommitHash))
+	hideNames, err := split(hide)
+	if err != nil {
+		return nil, err
+	}
+	hideSet := make(map[string]bool, len(hideNames))
+	for _, n := range hideNames {
+		hideSet[n] = true
+	}
+	for _, n := range showNames {
+		if hideSet[n] {
+			return nil, fmt.Errorf("conflicting list column: %s is in both --show-cols and --hide-cols", n)
 		}
 	}
-	RenderTable(cols, out, isTTY)
+	cols := make(map[string]bool, len(listColumnDefs))
+	for _, c := range listColumnDefs {
+		cols[c.name] = c.name != "effort" && c.name != "branch" && c.name != "commit"
+	}
+	for _, n := range showNames {
+		cols[n] = true
+	}
+	for _, n := range hideNames {
+		delete(cols, n)
+	}
+	return cols, nil
+}
+
+func listValue(name string, t *store.Task) string {
+	switch name {
+	case "id":
+		return fmt.Sprintf("%d", t.ID)
+	case "status":
+		return t.Status
+	case "effort":
+		return singleLine(t.EffectiveEffort())
+	case "priority":
+		return singleLine(t.EffectivePriority())
+	case "slug":
+		return t.Slug
+	case "changed":
+		return FormatTime(t.ChangedStatusAt)
+	case "branch":
+		return orDash(t.Branch)
+	case "commit":
+		return orDash(shortHash(t.CommitHash))
+	}
+	return ""
+}
+
+// RenderListTable renders the columns visible per cols (resolved via
+// ResolveListCols) in canonical listColumnDefs order.
+func RenderListTable(tasks []*store.Task, out io.Writer, isTTY bool, cols map[string]bool) {
+	var table []TableColumn
+	for _, c := range listColumnDefs {
+		if !cols[c.name] {
+			continue
+		}
+		col := TableColumn{Header: c.header, Flex: c.flex, Values: make([]string, len(tasks))}
+		for i, t := range tasks {
+			col.Values[i] = listValue(c.name, t)
+		}
+		table = append(table, col)
+	}
+	RenderTable(table, out, isTTY)
 }
 
 // shortHash renders a commit hash in the 7-char short form; orDash maps the

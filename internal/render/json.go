@@ -20,11 +20,14 @@ type JSONTask struct {
 	CommitHash      *string `json:"commit_hash,omitempty"`
 	DateFiled       int64   `json:"date_filed"`
 	ChangedStatusAt int64   `json:"changed_status_at"`
-	Effort          string  `json:"effort"`
+	Effort          *string `json:"effort,omitempty"`
 	Priority        string  `json:"priority"`
 }
 
-func ToJSONList(tasks []*store.Task, showCommit bool) ([]byte, error) {
+// ToJSONList gates commit_hash and effort like the table columns: present
+// only when cols includes them (effort is hidden by default; commit rides
+// with -b/--branches).
+func ToJSONList(tasks []*store.Task, cols map[string]bool) ([]byte, error) {
 	jtasks := make([]JSONTask, 0, len(tasks))
 	for _, t := range tasks {
 		jt := JSONTask{
@@ -39,11 +42,14 @@ func ToJSONList(tasks []*store.Task, showCommit bool) ([]byte, error) {
 			Branch:          t.Branch,
 			DateFiled:       t.DateFiled,
 			ChangedStatusAt: t.ChangedStatusAt,
-			Effort:          t.EffectiveEffort(),
 			Priority:        t.EffectivePriority(),
 		}
-		if showCommit {
+		if cols["commit"] {
 			jt.CommitHash = &t.CommitHash
+		}
+		if cols["effort"] {
+			effort := t.EffectiveEffort()
+			jt.Effort = &effort
 		}
 		jtasks = append(jtasks, jt)
 	}
@@ -71,6 +77,7 @@ func ToJSONProjects(projects []store.Project, counts map[string][2]int) ([]byte,
 }
 
 func ToJSONShow(task *store.Task) ([]byte, error) {
+	effort := task.EffectiveEffort()
 	return json.MarshalIndent(JSONTask{
 		ID:              task.ID,
 		UUID:            task.UUID,
@@ -84,7 +91,7 @@ func ToJSONShow(task *store.Task) ([]byte, error) {
 		CommitHash:      &task.CommitHash,
 		DateFiled:       task.DateFiled,
 		ChangedStatusAt: task.ChangedStatusAt,
-		Effort:          task.EffectiveEffort(),
+		Effort:          &effort,
 		Priority:        task.EffectivePriority(),
 	}, "", "  ")
 }

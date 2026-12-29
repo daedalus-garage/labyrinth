@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/daedalus-garage/labyrinth/internal/git"
+	"github.com/daedalus-garage/labyrinth/internal/render"
 	"github.com/daedalus-garage/labyrinth/internal/store"
 )
 
@@ -211,6 +212,8 @@ func RunComplete(ctx context.Context, st *store.Store, shell string, args []stri
 	case "list":
 		if valueFlagPending(subcmdArgs, cursor, "-S", "--sort") {
 			printSortColumns()
+		} else if valueFlagPending(subcmdArgs, cursor, "--show-cols", "--hide-cols") {
+			printListColumns()
 		} else if valueFlagPending(subcmdArgs, cursor, "-s", "--state", "-h", "--hide") {
 			printStates()
 		} else {
@@ -227,7 +230,7 @@ func RunComplete(ctx context.Context, st *store.Store, shell string, args []stri
 	case "set":
 		if strings.HasPrefix(lastArg, "-") {
 			printFlags(subcmd)
-		} else if positionalCount(subcmdArgs, []string{"-p", "--project", "--title", "--brief", "-e", "--effort", "--priority"}) == 0 {
+		} else if positionalCount(subcmdArgs, []string{"-p", "--project", "--title", "--brief", "--desc", "-e", "--effort", "--priority"}) == 0 {
 			printTaskRefs(st, getProjectFromArgs(subcmdArgs))
 		} else {
 			printFlags(subcmd)
@@ -360,10 +363,10 @@ func printFlags(subcmd string) {
 	flags := map[string][]string{
 		"init":        {},
 		"new":         {"--brief", "--desc", "-p", "--project", "--effort", "-e", "--priority"},
-		"list":        {"-s", "--state", "-S", "--sort", "--desc", "-b", "--branches", "-a", "--all", "-h", "--hide", "-p", "--project", "--json"},
+		"list":        {"-s", "--state", "-S", "--sort", "--desc", "-b", "--branches", "-a", "--all", "-h", "--hide", "--show-cols", "--hide-cols", "-p", "--project", "--json"},
 		"projects":    {"--json"},
 		"show":        {"--json", "-p", "--project"},
-		"set":         {"--title", "--brief", "--effort", "-e", "--priority", "-p", "--project"},
+		"set":         {"--title", "--brief", "--desc", "--effort", "-e", "--priority", "-p", "--project"},
 		"edit":        {"-p", "--project"},
 		"state":       {"-p", "--project"},
 		"attach":      {"-p", "--project", "--commit"},
@@ -468,6 +471,14 @@ func printPriorities(st *store.Store, project string) {
 
 func printSortColumns() {
 	for _, col := range []string{"id", "status", "effort", "priority", "slug", "changed"} {
+		fmt.Println(col)
+	}
+}
+
+// printListColumns offers the --show-cols/--hide-cols values, sourced from
+// the renderer's canonical column set.
+func printListColumns() {
+	for _, col := range render.ListColumnNames() {
 		fmt.Println(col)
 	}
 }
