@@ -190,7 +190,7 @@ func cmdShow(ctx context.Context, st *store.Store, ref, project string, jsonOut 
 	return 0
 }
 
-func cmdSet(ctx context.Context, st *store.Store, ref, title, brief, effort, priority, project string, stderr io.Writer) int {
+func cmdSet(ctx context.Context, st *store.Store, ref, title, brief, desc, effort, priority, project string, stderr io.Writer) int {
 	project, err := resolveProject(st, project)
 	if err != nil {
 		fmt.Fprintf(stderr, "labyrinth: %v\n", err)
@@ -227,6 +227,15 @@ func cmdSet(ctx context.Context, st *store.Store, ref, title, brief, effort, pri
 	if err := st.UpdateTaskFields(task.ID, t, b, e, pr); err != nil {
 		fmt.Fprintf(stderr, "labyrinth: %v\n", err)
 		return 1
+	}
+	// ponytail: UpdateTaskFields and UpdateTaskFullDesc are two writes — a
+	// failure between them applies the other fields without the new desc
+	// (retry converges); a combined store call would be needed for atomicity.
+	if desc != "" {
+		if err := st.UpdateTaskFullDesc(task.ID, desc); err != nil {
+			fmt.Fprintf(stderr, "labyrinth: %v\n", err)
+			return 1
+		}
 	}
 	return 0
 }

@@ -235,7 +235,7 @@ func TestCLISubcommandHelp(t *testing.T) {
 		{"list", []string{"usage: labyrinth list [-s <state>] [-S <column>] [--desc] [-b | --branches] [-a | --all] [-h | --hide <status>...] [--json] [-p <project>]"}},
 		{"projects", []string{"usage: labyrinth projects [--json]"}},
 		{"show", []string{"usage: labyrinth show <task> [--json] [-p <project>]"}},
-		{"set", []string{"usage: labyrinth set <task> [--title <t>] [--brief <b>] [--effort <level>] [--priority <level>] [-p <project>]"}},
+		{"set", []string{"usage: labyrinth set <task> [--title <t>] [--brief <b>] [--desc <text>] [--effort <level>] [--priority <level>] [-p <project>]"}},
 		{"edit", []string{"usage: labyrinth edit <task> [-p <project>]"}},
 		{"state", []string{"usage: labyrinth state <task> <filed|started|implemented|merged|indexed|deleted|deferred|failed|undefined> [-p <project>]"}},
 		{"attach", []string{"usage: labyrinth attach <task> <branch-ref> [--commit <hash>] [-p <project>]"}},
@@ -1942,6 +1942,97 @@ func TestCLISetBrief(t *testing.T) {
 
 	if task.Brief != "New Brief" {
 		t.Errorf("brief not updated: %q", task.Brief)
+	}
+}
+
+// set --desc writes full_desc as plain text with no editor involved; a second
+// --desc overwrites it, multi-line values are stored verbatim, and a
+// desc-only set leaves title and brief untouched. Read back through
+// show --json per the acceptance criteria.
+func TestCLISetDesc(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Old Desc")
+
+	store, _, err := lstore.OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	tasks, _ := store.ListTasks("repo", "", "", false)
+	taskID := tasks[0].ID
+	store.Close()
+
+	_, stderr, code := runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "New plain text")
+	if code != 0 {
+		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
+	}
+
+	stdout, stderr, code := runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "\"full_desc\": \"New plain text\"") {
+		t.Errorf("show json should carry the updated full_desc: %s", stdout)
+	}
+	if !strings.Contains(stdout, "\"title\": \"Desc Task\"") || !strings.Contains(stdout, "\"brief\": \"Brief\"") {
+		t.Errorf("desc-only set must not touch title or brief: %s", stdout)
+	}
+
+	_, stderr, code = runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "line one\nline two")
+	if code != 0 {
+		t.Errorf("exit code (overwrite): got %d, want 0, stderr: %s", code, stderr)
+	}
+	stdout, _, code = runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (overwrite show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	// Multi-line text lands verbatim; the JSON face escapes the newline.
+	if !strings.Contains(stdout, "\"full_desc\": \"line one\\nline two\"") {
+		t.Errorf("multi-line full_desc should be stored verbatim (newline escaped in json): %s", stdout)
+	}
+}
+
+// An empty --desc value is treated as absent: exit 0 and the stored full_desc
+// stays untouched — there is no plain-text reset path (edit and prune
+// change/clear it).
+func TestCLISetDescEmpty(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Keep Me")
+
+	store, _, err := lstore.OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	tasks, _ := store.ListTasks("repo", "", "", false)
+	taskID := tasks[0].ID
+	store.Close()
+
+	_, stderr, code := runCLI(t, dbPath, "set", strconv.FormatInt(taskID, 10), "--desc", "")
+	if code != 0 {
+		t.Errorf("exit code: got %d, want 0, stderr: %s", code, stderr)
+	}
+
+	stdout, _, code := runCLI(t, dbPath, "show", strconv.FormatInt(taskID, 10), "--json")
+	if code != 0 {
+		t.Errorf("exit code (show json): got %d, want 0, stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "\"full_desc\": \"Keep Me\"") {
+		t.Errorf("empty --desc should leave full_desc untouched: %s", stdout)
+	}
+}
+
+func TestCLISetDescMissingTask(t *testing.T) {
+	_, dbPath, _, _, _ := newTestCLI(t)
+
+	runCLI(t, dbPath, "new", "Desc Task", "--brief", "Brief", "--desc", "Desc")
+
+	_, stderr, code := runCLI(t, dbPath, "set", "999", "--desc", "New Desc")
+	if code != 1 {
+		t.Errorf("exit code: got %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "task not found") {
+		t.Errorf("stderr: %s", stderr)
 	}
 }
 

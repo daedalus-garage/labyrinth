@@ -227,7 +227,7 @@ func RunComplete(ctx context.Context, st *store.Store, shell string, args []stri
 	case "set":
 		if strings.HasPrefix(lastArg, "-") {
 			printFlags(subcmd)
-		} else if positionalCount(subcmdArgs, []string{"-p", "--project", "--title", "--brief", "-e", "--effort", "--priority"}) == 0 {
+		} else if positionalCount(subcmdArgs, []string{"-p", "--project", "--title", "--brief", "--desc", "-e", "--effort", "--priority"}) == 0 {
 			printTaskRefs(st, getProjectFromArgs(subcmdArgs))
 		} else {
 			printFlags(subcmd)
@@ -363,7 +363,7 @@ func printFlags(subcmd string) {
 		"list":        {"-s", "--state", "-S", "--sort", "--desc", "-b", "--branches", "-a", "--all", "-h", "--hide", "-p", "--project", "--json"},
 		"projects":    {"--json"},
 		"show":        {"--json", "-p", "--project"},
-		"set":         {"--title", "--brief", "--effort", "-e", "--priority", "-p", "--project"},
+		"set":         {"--title", "--brief", "--desc", "--effort", "-e", "--priority", "-p", "--project"},
 		"edit":        {"-p", "--project"},
 		"state":       {"-p", "--project"},
 		"attach":      {"-p", "--project", "--commit"},
